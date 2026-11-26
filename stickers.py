@@ -11,8 +11,8 @@ from PIL import Image, ImageSequence
 
 from .store import Store
 
-PROMPT_STICKERS = 40
-PROMPT_MOST_USED = 20  # the rest of the list is random, so what she picks varies
+PROMPT_STICKERS = 24
+PROMPT_MOST_USED = 12  # the rest of the list is random, so what she picks varies
 STICKER_SIDE = 120  # longest side of a kept sticker; QQ shows an image at its own size
 
 

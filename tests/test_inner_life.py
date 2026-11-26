@@ -758,6 +758,33 @@ class NightJobTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(chunk) <= 50 for chunk in chunks))
         self.assertEqual("\n".join(chunks), "\n".join(jobs.log_chunks(rows, 10**6, utc)))
 
+    async def test_consolidate_scopes_memories_per_chunk_and_dedupes_new_ones(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "innerlife.db")
+            now = time.time()
+            store.touch_person("u1", "甲", now)
+            store.touch_person("u2", "乙", now)
+            kept_u1 = store.add_memory("u1", "g", "养了一只蓝猫", False, now - 86400)
+            store.update_memory(kept_u1, "养了一只蓝猫", False, "kept")
+            kept_u2 = store.add_memory("u2", "g", "住在海边城市", False, now - 86400)
+            store.update_memory(kept_u2, "住在海边城市", False, "kept")
+            store.log_line("g", "u1", "甲", "今天猫又拆家了" + "字" * 40, now - 20)
+            store.log_line("g", "u2", "乙", "这边海风好大" + "字" * 40, now - 10)
+            seen: list[str] = []
+
+            async def call(system: str, prompt: str):
+                seen.append(prompt)
+                return '{"memories":[{"id":null,"user":"u1","text":"养了一只蓝猫","private":0}]}'
+
+            with mock.patch.object(jobs, "CONSOLIDATION_MAX_CHARS", 80):
+                self.assertTrue(await jobs.consolidate(store, call, datetime.timezone.utc, now))
+            self.assertEqual(len(seen), 2)
+            self.assertIn("养了一只蓝猫", seen[0])
+            self.assertNotIn("住在海边城市", seen[0])
+            self.assertIn("住在海边城市", seen[1])
+            self.assertNotIn("养了一只蓝猫", seen[1])
+            self.assertEqual(len(store.memories_of("u1")), 1)
+
 
 class SettingsTests(unittest.TestCase):
     def test_schema_defaults_build_the_settings(self) -> None:

@@ -126,8 +126,16 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
 
 
+def _strip_single_period(line: str) -> str:
+    if (line.endswith(".") and not line.endswith("..")) or (
+        line.endswith("。") and not line.endswith("。。")
+    ):
+        return line[:-1]
+    return line
+
+
 def normalize_reply_style(text: str) -> str:
-    """Chat-style text: no trailing full stops, no inline code or bold marks (QQ shows them raw)."""
+    """Chat-style text: no single trailing full stops, no inline code or bold marks (QQ shows them raw)."""
     normalized = (
         text.replace("\r\n", "\n")
         .replace("\r", "\n")
@@ -135,7 +143,7 @@ def normalize_reply_style(text: str) -> str:
     )
     normalized = _BOLD_RE.sub(r"\1", _INLINE_CODE_RE.sub(r"\1", normalized))
     lines = [
-        re.sub(r"[ \t]+", " ", line).strip().rstrip("。.")
+        _strip_single_period(re.sub(r"[ \t]+", " ", line).strip())
         for line in normalized.split("\n")
     ]
     return "\n".join(line for line in lines if line)

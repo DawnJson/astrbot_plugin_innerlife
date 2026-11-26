@@ -39,9 +39,9 @@ class Mind:
         self.s = settings
 
     # background mood and energy
-    def mood(self, now: float) -> tuple[float, float]:
+    def mood(self, now: float, *, row=None) -> tuple[float, float]:
         t = self.s.temperament
-        row = self.store.mood()
+        row = self.store.mood() if row is None else row
         if row is None:
             return t.mood_baseline_valence, emotion.MOOD_BASELINE_AROUSAL
         return emotion.mood_now(row["valence"], row["arousal"], now - row["updated_at"], t)
@@ -55,8 +55,8 @@ class Mind:
         self.store.save_mood(valence, arousal, energy, now)
 
     def _push(self, kind: str, intensity: float, now: float) -> None:
-        valence, arousal = emotion.push_mood(*self.mood(now), kind, intensity)
         row = self.store.mood()
+        valence, arousal = emotion.push_mood(*self.mood(now, row=row), kind, intensity)
         self.store.save_mood(valence, arousal, row["energy"] if row else 60.0, now)
 
     # emotions
@@ -111,24 +111,26 @@ class Mind:
         return sorted(found, key=lambda item: -item[1])
 
     # people
-    def affinity(self, user_id: str, now: float) -> float:
-        row = self.store.person(user_id)
+    def _affinity_of(self, row, now: float) -> float:
         if row is None:
             return 0.0
         idle = now - row["last_interaction"] if row["last_interaction"] else 0.0
         return emotion.faded_affinity(row["affinity"], idle, self.s.temperament)
 
+    def affinity(self, user_id: str, now: float) -> float:
+        return self._affinity_of(self.store.person(user_id), now)
+
     def touch(self, user_id: str, name: str, now: float) -> None:
         """Someone spoke in the group. The fade so far is written down first: it runs from
         `last_interaction`, which this moves to now."""
         row = self.store.person(user_id)
-        faded = self.affinity(user_id, now) if row is not None and row["affinity"] else None
+        faded = self._affinity_of(row, now) if row is not None and row["affinity"] else None
         self.store.touch_person(user_id, name, now, affinity=faded)
 
     def _treat(self, user_id: str, name: str, sentiment: float, impression: str, now: float) -> None:
         row = self.store.person(user_id)
         affinity = emotion.apply_sentiment(
-            self.affinity(user_id, now), sentiment, self.s.temperament
+            self._affinity_of(row, now), sentiment, self.s.temperament
         )
         self.store.save_person(
             user_id, name, affinity, impression or (row["impression"] if row else ""), now
@@ -140,7 +142,7 @@ class Mind:
         row = self.store.person(user_id)
         affinity = max(
             emotion.AFFINITY_FLOOR,
-            self.affinity(user_id, now) - INSULT_PENALTY * t.temper_flare,
+            self._affinity_of(row, now) - INSULT_PENALTY * t.temper_flare,
         )
         self.store.save_person(user_id, name, affinity, row["impression"] if row else "", now)
         self.feel("生气", 0.8, user_id, "被骂了", now, emotion.INSULT_GRUDGE_MULTIPLIER)
@@ -229,7 +231,7 @@ class Mind:
         lines = []
         for user_id, name in people[:PROMPT_PEOPLE]:
             row = self.store.person(user_id)
-            affinity = self.affinity(user_id, now)
+            affinity = self._affinity_of(row, now)
             memories = sorted(
                 (
                     (

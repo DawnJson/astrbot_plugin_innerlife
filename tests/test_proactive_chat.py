@@ -80,6 +80,23 @@ class ChatStateTests(unittest.IsolatedAsyncioTestCase):
         chat.finish_judgement(entries)
         self.assertEqual(chat.fresh(entries), [])
 
+    async def test_mentioned_since_only_covers_lines_before_the_at(self) -> None:
+        chat = new_chat()
+        old_pending = record(chat, "甲", "之前一句", 1.0, pending=True)
+        at_msg = chat.record("1", "乙", "@你 嗨", 2.0, sender_id="乙", pending=False, at_her=True)
+        newer = record(chat, "丙", "后来的新消息", 10.0, pending=True)
+        entries = chat.begin_judgement("1", 10.0)
+        self.assertFalse(chat.mentioned_since("1", entries))
+        chat.finish_judgement(entries)
+        self.assertFalse(old_pending.pending)
+        self.assertFalse(newer.pending)
+
+        p2 = record(chat, "甲", "还没被看", 20.0, pending=True)
+        at2 = chat.record("1", "乙", "@你 在吗", 21.0, sender_id="乙", pending=False, at_her=True)
+        self.assertTrue(chat.mentioned_since("1", [p2, at2]))
+        chat.clear_pending_before("1", at2)
+        self.assertFalse(p2.pending)
+
     async def test_burst_latest_and_later_messages(self) -> None:
         chat = new_chat()
         first = record(chat, "甲", "一", 1.0, pending=True)

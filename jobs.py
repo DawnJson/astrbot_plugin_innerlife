@@ -29,6 +29,7 @@ from .memory import (
     FORGET_THRESHOLD,
     effective_strength,
     parse_consolidation,
+    same_memory,
 )
 from .settings import Settings
 from .store import Store
@@ -69,20 +70,29 @@ def _clock(at: float, tz: datetime.tzinfo) -> str:
     return datetime.datetime.fromtimestamp(at, tz).strftime("%H:%M")
 
 
-def log_chunks(rows, limit: int, tz: datetime.tzinfo) -> list[str]:
-    """The whole log as consecutive chunks of at most `limit` characters (a line is never
-    split; one longer than `limit` is cut); an empty log is one empty chunk."""
-    chunks: list[str] = []
+def _chunk_rows(rows, limit: int, tz: datetime.tzinfo) -> list[tuple[str, set[str]]]:
+    """The whole log as consecutive chunks of at most `limit` characters alongside the
+    non-self user_ids appearing in each chunk."""
+    chunks: list[tuple[str, set[str]]] = []
     current: list[str] = []
+    chunk_users: set[str] = set()
     size = 0
     for row in rows:
         line = f"{_clock(row['at'], tz)} {row['name']}({row['user_id']})：{row['text']}"[:limit]
         if current and size + 1 + len(line) > limit:
-            chunks.append("\n".join(current))
-            current, size = [], 0
+            chunks.append(("\n".join(current), chunk_users))
+            current, chunk_users, size = [], set(), 0
         size += len(line) + (1 if current else 0)
         current.append(line)
-    return [*chunks, "\n".join(current)]
+        if row["user_id"] != "self":
+            chunk_users.add(row["user_id"])
+    return [*chunks, ("\n".join(current), chunk_users)]
+
+
+def log_chunks(rows, limit: int, tz: datetime.tzinfo) -> list[str]:
+    """The whole log as consecutive chunks of at most `limit` characters (a line is never
+    split; one longer than `limit` is cut); an empty log is one empty chunk."""
+    return [text for text, _ in _chunk_rows(rows, limit, tz)]
 
 
 async def consolidate(store: Store, call: ModelCall, tz: datetime.tzinfo, now: float) -> bool:
@@ -99,20 +109,31 @@ async def consolidate(store: Store, call: ModelCall, tz: datetime.tzinfo, now: f
         for memory in store.memories_of(user_id)
         if memory["status"] == "kept"
     ]
-    tail = (
-        "\n\n【草稿记忆】\n"
-        + "\n".join(
-            f"#{d['id']} {d['user_id']}{' [私密]' if d['private'] else ''}：{d['content']}"
-            for d in drafts
-        )
-        + "\n\n【已有长期记忆】\n"
-        + "\n".join(
-            f"#{m['id']} {m['user_id']}{' [私密]' if m['private'] else ''}：{m['content']}"
-            for m in kept
-        )
-    )
+    chunks = _chunk_rows(rows, CONSOLIDATION_MAX_CHARS, tz)
     results = []
-    for chunk in log_chunks(rows, CONSOLIDATION_MAX_CHARS, tz):
+    attached_drafts: set[int] = set()
+    for index, (chunk, chunk_users) in enumerate(chunks):
+        is_last = index == len(chunks) - 1
+        chunk_drafts = [
+            d
+            for d in drafts
+            if d["id"] not in attached_drafts and (d["user_id"] in chunk_users or is_last)
+        ]
+        attached_drafts.update(d["id"] for d in chunk_drafts)
+        relevant_users = chunk_users | {d["user_id"] for d in chunk_drafts}
+        chunk_kept = [m for m in kept if m["user_id"] in relevant_users]
+        tail = (
+            "\n\n【草稿记忆】\n"
+            + "\n".join(
+                f"#{d['id']} {d['user_id']}{' [私密]' if d['private'] else ''}：{d['content']}"
+                for d in chunk_drafts
+            )
+            + "\n\n【已有长期记忆】\n"
+            + "\n".join(
+                f"#{m['id']} {m['user_id']}{' [私密]' if m['private'] else ''}：{m['content']}"
+                for m in chunk_kept
+            )
+        )
         result = parse_consolidation(
             await call(CONSOLIDATION_PROMPT, "【今天的群聊记录】\n" + chunk + tail) or ""
         )
@@ -120,16 +141,23 @@ async def consolidate(store: Store, call: ModelCall, tz: datetime.tzinfo, now: f
             return False
         results.append(result)
     known = {row["id"]: row for row in (*drafts, *kept)}
+    kept_texts_by_user: dict[str, list[str]] = {}
+    for row in kept:
+        kept_texts_by_user.setdefault(row["user_id"], []).append(row["content"])
     decided: set[int] = set()
     dropped: list[int] = []
     for verdict in (v for result in results for v in result.memories):
         if verdict.id is None:
             row = users.get(verdict.user)
-            if row is not None:
+            if row is not None and not any(
+                same_memory(existing, verdict.text)
+                for existing in kept_texts_by_user.get(verdict.user, ())
+            ):
                 new_id = store.add_memory(
                     verdict.user, row["group_id"], verdict.text, verdict.private, now
                 )
                 store.update_memory(new_id, verdict.text, verdict.private, "kept")
+                kept_texts_by_user.setdefault(verdict.user, []).append(verdict.text)
             continue
         if verdict.id not in known or verdict.id in decided:
             continue
@@ -210,7 +238,9 @@ async def write_daily(
     people = [
         f"{row['name']}：好感{row['affinity']:.0f}，印象“{row['impression']}”"
         for row in store.all_people()
-        if row["last_interaction"] and row["last_interaction"] >= start
+        if row["last_interaction"]
+        and row["last_interaction"] >= start
+        and (row["impression"] or abs(row["affinity"]) >= 5)
     ]
     if not emotions and not store.chat_log():
         return True

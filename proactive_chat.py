@@ -165,9 +165,7 @@ class ProactiveChat:
     ) -> ChatMessage:
         # One line per message and no member named like the bot, so a member
         # cannot forge a transcript line that reads as the bot's own words.
-        name = _one_line(speaker, MAX_SPEAKER_CHARS).replace("：", ":")
-        if name == SELF_SPEAKER:
-            name = "群友"
+        name = self.normalized_speaker(speaker)
         state = self._state(group_id)
         entry = ChatMessage(
             now,
@@ -229,6 +227,11 @@ class ProactiveChat:
             if m.speaker != SELF_SPEAKER and m.sender_id and m.sender_id not in found:
                 found[m.sender_id] = m.speaker
         return list(found.items())[:limit]
+
+    @staticmethod
+    def normalized_speaker(speaker: str) -> str:
+        name = _one_line(speaker, MAX_SPEAKER_CHARS).replace("：", ":")
+        return "群友" if name == SELF_SPEAKER else name
 
     def last_member_message(self, group_id: str) -> ChatMessage | None:
         return next(
@@ -311,13 +314,27 @@ class ProactiveChat:
         ][-PROMPT_MESSAGES:]
 
     def mentioned_since(self, group_id: str, entries: list[ChatMessage]) -> bool:
-        """Whether someone @-ed her at or after the first unjudged line of `entries`, counting
-        messages that arrived while the batch was being judged; her @ answer covers those."""
+        """Whether someone @-ed her at or after the first unjudged line of `entries`, without
+        the chat having moved on to newer unjudged lines after that @."""
         first = next((e for e in entries if e.pending), None)
+        last_fresh = next((e for e in reversed(entries) if e.pending), None)
         messages = list(self._state(group_id).messages)
-        if first is None or first not in messages:
+        if first is None or last_fresh is None or first not in messages or last_fresh not in messages:
             return False
-        return any(e.at_her for e in messages[messages.index(first) :])
+        start = messages.index(first)
+        last_at = max((i for i in range(start, len(messages)) if messages[i].at_her), default=-1)
+        return last_at >= messages.index(last_fresh)
+
+    def clear_pending_before(self, group_id: str, entry: ChatMessage) -> None:
+        """Clear pending flags on messages strictly before `entry` once an @ answer takes over."""
+        state = self._state(group_id)
+        messages = list(state.messages)
+        if entry not in messages:
+            return
+        for item in messages[: messages.index(entry)]:
+            if item.pending:
+                item.pending = False
+                state.unjudged = max(0, state.unjudged - 1)
 
     def leave_to_judgement(self, group_id: str, entry: ChatMessage) -> bool:
         """Hand an @ to the chatter judgement like any other line; False once it left the buffer."""
