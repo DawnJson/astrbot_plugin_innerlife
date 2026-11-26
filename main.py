@@ -1195,9 +1195,9 @@ class Main(star.Star):
                             -self.s.max_images :
                         ]
                     )
-                # A question she may answer from her own knowledge goes to the chat model,
-                # which can look it up: the background one would guess.
-                search = self.s.search_rules and bool(questions)
+                # Memes, slang and news are not questions, and the background model guesses
+                # them wrong: every judgement goes to the chat model, which can look them up.
+                search = self.s.search_rules
                 features["search"] = search
                 arousal = self._arousal(now_wall)
                 cap = 0 if material else self._burst_cap(arousal)

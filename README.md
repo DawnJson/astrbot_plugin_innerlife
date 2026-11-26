@@ -56,7 +56,7 @@ flowchart TD
 
 - AstrBot `>=4.26.7,<5`
 - 平台：`aiocqhttp`（OneBot v11，如 NapCat），只支持 QQ 群
-- 一个聊天模型。可选：一个后台模型（插话判断、整理、日记、日程等，`basic.background_provider_id`；打开 `basic.search_rules` 后，带问句的插话判断改用聊天模型，好让它联网查），一个能返回图片的 MCP 服务
+- 一个聊天模型。可选：一个后台模型（插话判断、整理、日记、日程等，`basic.background_provider_id`；打开 `basic.search_rules` 后，插话判断改用聊天模型，好让它联网查新梗和新闻），一个能返回图片的 MCP 服务
 - 后台任务需要访问外网：天气 [open-meteo](https://open-meteo.com/)、节假日 [holiday-cn](https://github.com/NateScarlet/holiday-cn)、新闻 RSS（默认是几个中文科技、游戏和影评站，可改 `life.news_feeds`）
 
 没有额外的 Python 依赖（`httpx`、`mcp`、`Pillow` 随 AstrBot 安装）。
