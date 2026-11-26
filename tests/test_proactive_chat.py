@@ -97,6 +97,23 @@ class ChatStateTests(unittest.IsolatedAsyncioTestCase):
         chat.clear_pending_before("1", at2)
         self.assertFalse(p2.pending)
 
+    async def test_follow_chain_needs_two_members_and_stops_once_she_joined(self) -> None:
+        chat = new_chat()
+        record(chat, "甲", "前面的话", 1.0)
+        record(chat, "乙", "哦什么哦", 2.0)
+        self.assertIsNone(chat.follow_chain(chat.begin_judgement("1", 2.0) or []))
+        record(chat, "乙", "哦什么哦", 3.0, pending=True)
+        entries = chat.begin_judgement("1", 3.0)
+        self.assertIsNone(chat.follow_chain(entries))  # one member saying it twice is not a chain
+        chat.finish_judgement(entries)
+        record(chat, "丙", "哦什么哦", 4.0, pending=True)
+        entries = chat.begin_judgement("1", 4.0)
+        self.assertEqual(chat.follow_chain(entries), ("哦什么哦", 2))
+        chat.finish_judgement(entries)
+        chat.record_reply("1", "哦什么哦", 5.0)
+        record(chat, "丁", "哦什么哦", 6.0, pending=True)
+        self.assertIsNone(chat.follow_chain(chat.begin_judgement("1", 6.0)))
+
     async def test_burst_latest_and_later_messages(self) -> None:
         chat = new_chat()
         first = record(chat, "甲", "一", 1.0, pending=True)
