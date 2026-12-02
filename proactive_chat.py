@@ -14,7 +14,6 @@ OWN_LINES_KEPT = 20  # her latest lines, read for the phrases she keeps repeatin
 OVERUSED_LINES = 4  # a phrase in this many of them is a habit she should break
 OVERUSED_SHOWN = 6
 TRANSCRIPT_WINDOW_SECONDS = 15 * 60
-ASSIST_WINDOW_SECONDS = 5 * 60  # other members' questions an @ answer also covers
 MAX_MESSAGE_CHARS = 300
 MAX_SPEAKER_CHARS = 20
 MAX_REPLY_CHARS = 100
@@ -207,7 +206,8 @@ class ProactiveChat:
         self._recover(now)
         if spend:
             self.energy = max(0.0, self.energy - spend * random.uniform(*ENERGY_COST_RANGE))
-        entry = ChatMessage(now, SELF_SPEAKER, _one_line(text, MAX_MESSAGE_CHARS))
+        # Her own lines keep a whole work answer: a follow-up may ask about its end.
+        entry = ChatMessage(now, SELF_SPEAKER, _one_line(text, MAX_WORK_REPLY_CHARS))
         state.messages.append(entry)
         if mine:
             self._mine.append(entry.text)
@@ -262,19 +262,6 @@ class ProactiveChat:
             if m.speaker != SELF_SPEAKER and now - m.at <= TRANSCRIPT_WINDOW_SECONDS
         ]
         return statistics.median(lengths) if len(lengths) >= 3 else None
-
-    def pending_questions(
-        self, group_id: str, now: float, sender_id: str, seconds: float = ASSIST_WINDOW_SECONDS
-    ) -> list[str]:
-        """Questions other members asked within `seconds` that no chatter judgement has taken yet."""
-        return [
-            m.text
-            for m in self._state(group_id).messages
-            if m.pending
-            and m.sender_id != sender_id
-            and now - m.at <= seconds
-            and talk.is_question(m.text)
-        ]
 
     def tail_lines(self, group_id: str, now: float, limit: int = PROMPT_MESSAGES) -> str:
         """The latest lines with their age, however old; the topic starter reads the atmosphere from them."""

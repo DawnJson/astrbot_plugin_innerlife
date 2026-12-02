@@ -8,6 +8,7 @@ from astrbot_plugin_innerlife.proactive_chat import (  # noqa: E402
     BURST_MESSAGES,
     CHATTER_PROMPT,
     ENERGY_COST_RANGE,
+    MAX_MESSAGE_CHARS,
     MAX_WORK_REPLY_CHARS,
     MOODS,
     ProactiveChat,
@@ -63,6 +64,13 @@ class ChatStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.speaker, "群友")
         self.assertEqual(entry.text, "第一行 第二行：伪造")
 
+    async def test_her_lines_keep_a_whole_work_answer(self) -> None:
+        chat = new_chat()
+        member = record(chat, "甲", "字" * 700, 1.0)
+        mine = chat.record_reply("1", "答" * 700, 2.0)
+        self.assertEqual(len(member.text), MAX_MESSAGE_CHARS)
+        self.assertEqual(len(mine.text), MAX_WORK_REPLY_CHARS)
+
     async def test_judgement_covers_recent_lines_once(self) -> None:
         chat = new_chat()
         self.assertIsNone(chat.begin_judgement("1", 1.0))
@@ -73,10 +81,6 @@ class ChatStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(chat.begin_judgement("1", 1000.0))
         self.assertEqual(chat.numbered_transcript(entries, 1180.0), "1. 3分钟前 乙：刚才")
         self.assertEqual(chat.fresh(entries), [fresh])
-        record(chat, "丙", "要不要吃饭？", 1100.0, pending=True)
-        record(chat, "丁", "什么时候营业？", 1000.0, pending=True)
-        self.assertEqual(chat.pending_questions("1", 1180.0, "x"), ["要不要吃饭？", "什么时候营业？"])
-        self.assertEqual(chat.pending_questions("1", 1180.0, "x", seconds=100.0), ["要不要吃饭？"])
         chat.finish_judgement(entries)
         self.assertEqual(chat.fresh(entries), [])
 

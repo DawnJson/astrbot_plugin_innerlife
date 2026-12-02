@@ -892,20 +892,19 @@ async def test_work_material_in_the_at_path() -> None:
         await asyncio.wait_for(mute.handle_group_chatter(silent), 1)
         assert mute.store.talk_log() == []
 
-        # An @ answer also covers the questions others asked in the same moment, never the asker's own.
+        # An @ answer looks up material for the asker's own words only and does not take on others' questions.
         pair = stateful(directory + "/pair", roll=1.0, cooldown_seconds=0)
         pair_source = FakeSource("资料")
         pair.context = make_context(pair_source)
         chat = pair._proactive_chat
         chat.record(GROUP_ID, "乙", "什么时候营业？", time.monotonic(), sender_id="u2", pending=True)
-        chat.record(GROUP_ID, "甲", "你在吗？", time.monotonic(), sender_id="u1", pending=True)
         asker = FakeEvent("哈哈", sender_id="u1")
         request = ProviderRequest(prompt="哈哈")
         await pair.guard_waiting_request(asker)
         await pair.secure_model_request(asker, request)
         await pair.apply_persona(asker, request)
-        assert pair_source.calls == [("哈哈\n什么时候营业？", GROUP_ID)]
-        assert "- 什么时候营业？" in request.system_prompt and "- 你在吗？" not in request.system_prompt
+        assert pair_source.calls == [("哈哈", GROUP_ID)]
+        assert "- 什么时候营业？" not in request.system_prompt
         pair._release_slot(asker)
 
         # A member who keeps @-ing her: from the 4th answer on the prompt lets her answer short or not at all.
@@ -926,19 +925,48 @@ async def test_work_material_in_the_at_path() -> None:
         assert "一直在 @ 你" not in other_request.system_prompt
         poke._release_slot(other)
 
-        # Whether she feels like answering small talk is rolled; a missed roll tells her to let it go.
-        assert main_module.AT_UNWILLING_PROMPT in other_request.system_prompt
+        # Small talk from someone she likes well enough is answered; no roll, no unwilling prompt.
+        assert main_module.AT_UNWILLING_PROMPT not in other_request.system_prompt
+        # From someone she dislikes it is rolled, and a missed roll tells her to let it go;
+        # a question from them is answered all the same.
+        for _ in range(2):
+            poke.mind.insulted("u5", "戊", time.time())
+        for text, unwilling in (("戳", True), ("戳？", False)):
+            sour = FakeEvent(text, sender_id="u5")
+            sour_request = ProviderRequest(prompt=text)
+            await poke.guard_waiting_request(sour)
+            await poke.secure_model_request(sour, sour_request)
+            await poke.apply_persona(sour, sour_request)
+            assert (main_module.AT_UNWILLING_PROMPT in sour_request.system_prompt) == unwilling
+            poke._release_slot(sour)
         keen = stateful(directory + "/keen", roll=0.0, cooldown_seconds=0)
+        for _ in range(2):
+            keen.mind.insulted("u1", "甲", time.time())
         keen_event = FakeEvent("戳", sender_id="u1")
         keen_request = ProviderRequest(prompt="戳")
         await keen.guard_waiting_request(keen_event)
         await keen.secure_model_request(keen_event, keen_request)
         await keen.apply_persona(keen_event, keen_request)
-        assert main_module.AT_CHOICE_PROMPT in keen_request.system_prompt
         assert main_module.AT_UNWILLING_PROMPT not in keen_request.system_prompt
+        assert keen_event.get_extra(main_module._AT_P_KEY)[1] is True
         keen._release_slot(keen_event)
 
+        # Someone working through a problem with her keeps getting full answers: with material
+        # the repeated-@ prompt does not apply.
+        busy = stateful(directory + "/busy", roll=1.0, cooldown_seconds=0)
+        busy.context = make_context(FakeSource("资料"))
+        for number in range(main_module.AT_REPEAT_COUNT + 1):
+            event = FakeEvent(f"报错{number}", sender_id="u1")
+            request = ProviderRequest(prompt=f"报错{number}")
+            await busy.guard_waiting_request(event)
+            await busy.secure_model_request(event, request)
+            await busy.apply_persona(event, request)
+            assert "一直在 @ 你" not in request.system_prompt
+            await busy.secure_model_response(event, LLMResponse(role="assistant", completion_text="嗯"))
+
         # A reply that is exactly PASS sends nothing, no error text, and does not count as an answer.
+        for _ in range(2):
+            poke.mind.insulted("u4", "丁", time.time())
         passing = FakeEvent("戳", sender_id="u4")
         passing_request = ProviderRequest(prompt="戳")
         await poke.guard_waiting_request(passing)
