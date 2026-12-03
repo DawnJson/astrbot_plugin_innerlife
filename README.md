@@ -186,7 +186,7 @@ AstrBot 在模型调用报错时用人格的出错提示代替原始异常。把
 
 功能插件不 import innerlife，也不替她说话：它们只提供工作资料，由她自己用自己的口气答。
 
-- 想提供资料，在插件的星实例上实现 `async def innerlife_reference(self, text, group_id) -> str`，返回资料和使用规范，和这条消息无关就返回空串。框架并发调用所有来源（每个最多等 8 秒），把文字放进同一个提示词的一节「工作资料（由插件提供，含使用规范）」。
+- 想提供资料，在插件的星实例上实现 `async def innerlife_reference(self, text, group_id) -> str`，返回资料和使用规范，和这条消息无关就返回空串。框架并发调用所有来源（每个最多等 15 秒），把文字放进同一个提示词的一节「工作资料（由插件提供，含使用规范）」。
 - 另有 `note_signal`、`note_bot_message`、`bot_names` 三个公开接口，通过 `self.context.get_registered_star("astrbot_plugin_innerlife").star_cls` 拿到。
 - 固定命令的过滤器 priority 放在 11 到 999 之间（避开 229、230），处理完调用 `stop_event()`。
 

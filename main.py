@@ -107,7 +107,7 @@ QUOTED_MESSAGE_PREFIX = "<Quoted Message>"
 EXTRA_CONTENT_PREFIXES = (KNOWLEDGE_BASE_PREFIX, QUOTED_MESSAGE_PREFIX)
 
 QUEUE_TIMEOUT_SECONDS = 5.0  # an @ request waits this long for a model slot
-REFERENCE_TIMEOUT_SECONDS = 8.0  # each work-material source gets this long
+REFERENCE_TIMEOUT_SECONDS = 15.0  # each work-material source gets this long
 JOB_TIMEOUT_SECONDS = 300.0
 MAX_INPUT_CHARS = 4000
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
